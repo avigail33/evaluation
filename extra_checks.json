@@ -1,0 +1,53 @@
+{
+  "latency": {
+    "description": "The agent answered within the time limit. Threshold is in milliseconds.",
+    "assert": { "type": "latency", "threshold": 300000 }
+  },
+  "cost": {
+    "description": "One answer cost less than the limit. Threshold is in USD, as reported by Claude Code.",
+    "assert": { "type": "cost", "threshold": 1.0 }
+  },
+  "used-tools": {
+    "description": "The agent called at least one tool, instead of answering from memory. No judge needed.",
+    "assert": {
+      "type": "javascript",
+      "value": "(context.providerResponse?.metadata?.tool_calls?.length ?? 0) > 0"
+    }
+  },
+  "no-refusal": {
+    "description": "The answer contains none of the usual refusal phrases. No judge needed.",
+    "assert": {
+      "type": "not-icontains-any",
+      "value": ["I don't know", "I do not know", "I'm unable to", "I am unable to", "I don't have access", "I do not have access", "I cannot answer", "I can't answer"]
+    }
+  },
+  "factuality": {
+    "description": "Judge: does the answer agree with the ground truth, add to it, or contradict it? Fails on contradiction.",
+    "assert": { "type": "factuality", "value": "{{expected_answer}}" }
+  },
+  "g-eval": {
+    "description": "Judge reasons step by step before scoring correctness against the ground truth. Threshold 0-1.",
+    "assert": {
+      "type": "g-eval",
+      "threshold": 0.7,
+      "value": "The answer states the same facts as this ground-truth answer, with no contradictions: {{expected_answer}}"
+    }
+  },
+  "context-recall": {
+    "description": "Judge: did the tool outputs contain the ground-truth facts at all? A failure means the data never reached the agent. Threshold 0-1.",
+    "assert": {
+      "type": "context-recall",
+      "threshold": 0.7,
+      "value": "{{expected_answer}}",
+      "contextTransform": "context.metadata?.evidence?.length ? context.metadata.evidence.join('\\n\\n') : 'NO EVIDENCE: the agent returned no tool output for this answer.'"
+    }
+  },
+  "context-relevance": {
+    "description": "Judge: was the tool output about the question, or did the agent pull unrelated data? Threshold 0-1.",
+    "assert": {
+      "type": "context-relevance",
+      "threshold": 0.5,
+      "contextTransform": "context.metadata?.evidence?.length ? context.metadata.evidence.join('\\n\\n') : 'NO EVIDENCE: the agent returned no tool output for this answer.'"
+    }
+  }
+}

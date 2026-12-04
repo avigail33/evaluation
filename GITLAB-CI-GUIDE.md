@@ -218,6 +218,7 @@ include:
 | Input | Default | What it does |
 |---|---|---|
 | `min_pass_rate` | `"0.85"` | Share of questions that must pass (0–1) |
+| `extra_checks` | `""` (none) | Optional checks added **on top of** the default four, e.g. `"latency,cost:0.5"`. See below |
 | `questions_csv` | `eval-data/questions.csv` | Where your questions file is, relative to your project root |
 | `ground_truth_csv` | `eval-data/ground_truth.csv` | Where your answers file is |
 | `stage` | `test` | Which stage of your pipeline the job runs in |
@@ -225,6 +226,31 @@ include:
 | `runner_tags` | the shared eval runner | Which runner runs the job, as a list: `["my-team-runner"]` |
 | `harness_ref` | `main` | Kit version downloaded during the job. **Keep it the same as `ref:`** |
 | `harness_project` | `your-group/agent-eval` | Where the kit lives. Leave as is |
+
+### Extra checks
+
+Every question always gets the four default checks (correctness, completeness, relevance, grounding). With `extra_checks` you can add more. They run **in addition**, never instead, so each one is one more check a question must pass:
+
+```yaml
+    inputs:
+      extra_checks: "latency,cost:0.5,used-tools"
+```
+
+| Name | Judge? | Fails when | Default limit |
+|---|---|---|---|
+| `latency` | no | The agent took longer than the limit (milliseconds) | 300000 (5 min) |
+| `cost` | no | One answer cost more than the limit (USD) | 1.0 |
+| `used-tools` | no | The agent called no tool at all (answered from memory) | — |
+| `no-refusal` | no | The answer contains a refusal such as "I don't know" or "I don't have access" | — |
+| `factuality` | yes | The answer contradicts the expected answer | — |
+| `g-eval` | yes | Step-by-step correctness score is under the limit (0–1) | 0.7 |
+| `context-recall` | yes | The tool outputs didn't contain the expected facts, i.e. the data never reached the agent (0–1) | 0.7 |
+| `context-relevance` | yes | The tool outputs were mostly unrelated to the question (0–1) | 0.5 |
+
+- `name:value` changes that check's limit, e.g. `latency:60000`. Checks marked — have no limit to change.
+- Checks marked "Judge? yes" cost extra judge calls for every question.
+- A misspelled name stops the job with the list of valid names.
+- The checks are defined in [extra_checks.json](extra_checks.json).
 
 To change other job settings, such as the timeout, redefine just that part under the job name in your own `.gitlab-ci.yml`:
 

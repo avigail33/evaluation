@@ -9,8 +9,9 @@ End-to-end tests for the Claude Code agent. Each question in `data/questions.csv
 | `data/questions.csv` | `id,question,critical,category` |
 | `data/ground_truth.csv` | `id,expected_answer`, joined to questions on `id` (the run fails if an id is missing) |
 | `promptfooconfig.yaml` | Agent settings, judge model and the evaluation rules (rubrics and thresholds) |
+| `extra_checks.json` | Optional extra checks, used only when chosen with `EVAL_EXTRA_CHECKS` |
 | `evals/claude_agent_provider.py` | Runs `claude -p` in the agent's directory and returns the answer, with tool outputs as evidence |
-| `evals/load_tests.py` | Joins the two CSVs into test cases |
+| `evals/load_tests.py` | Joins the two CSVs into test cases, and adds the chosen extra checks |
 | `evals/gate.py` | CI gate: checks critical tests and the pass rate, and prints the failure report |
 | `evals/mocks/` | Fake agent and fake judge, so you can check the harness without an endpoint |
 | `.github/workflows/agent-eval.yml` | CI: runs the mock dry run on every PR, then the live eval |
@@ -137,6 +138,32 @@ A test passes only if all four checks pass:
 | grounding | `context-faithfulness`: share of the answer's statements supported by the tool outputs | 0.8 |
 
 The grounding evidence is the text of the tool results the agent received, taken from Claude Code's `stream-json` output. It is not the agent's own claim about what it used. If an answer had no tool output behind it, its grounding check fails. To turn grounding off for every test, delete the `context-faithfulness` assertion.
+
+**When the pipeline fails:** if any `critical=true` question failed, or if fewer than 85% of questions passed (`EVAL_MIN_PASS_RATE`). Scores are never averaged: one failed check fails its question.
+
+### Extra checks (optional)
+
+Set `EVAL_EXTRA_CHECKS` (template input `extra_checks`) to add checks from [extra_checks.json](extra_checks.json). They run **on top of** the four above, never instead, and apply to every question. Not set = the four default checks only.
+
+```powershell
+$env:EVAL_EXTRA_CHECKS = "latency,cost:0.5,used-tools"
+```
+
+| Name | Judge? | What it checks | Fails when | Default limit |
+|---|---|---|---|---|
+| `latency` | no | How long the agent took to answer | Longer than the limit (ms) | 300000 (5 min) |
+| `cost` | no | What one answer cost, as reported by Claude Code | More than the limit (USD) | 1.0 |
+| `used-tools` | no | Whether the agent looked anything up | It called no tool at all (answered from memory) | — |
+| `no-refusal` | no | Whether the agent gave up | The answer contains "I don't know", "I don't have access" or similar | — |
+| `factuality` | yes | Whether the answer agrees with the expected answer, adds to it or contradicts it | It contradicts it | — |
+| `g-eval` | yes | Correctness again, but the judge reasons step by step first; more consistent scores | Score under the limit (0–1) | 0.7 |
+| `context-recall` | yes | Whether the tool outputs contained the expected facts at all. When a question fails, this tells you if the data never reached the agent | Share of expected facts found in the tool outputs is under the limit (0–1) | 0.7 |
+| `context-relevance` | yes | Whether the tool outputs were about the question | Share of relevant tool output is under the limit (0–1) | 0.5 |
+
+- `name:value` changes a check's limit, e.g. `latency:60000`. Checks marked — have no limit.
+- "Judge? yes" checks cost extra judge calls for every question; "no" checks are free.
+- A misspelled name stops the run with the list of valid names.
+- To add a new check, add an entry to [extra_checks.json](extra_checks.json); no code change is needed.
 
 ## Adding tests
 

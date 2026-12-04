@@ -9,6 +9,7 @@
 #       file: templates/agent-eval.gitlab-ci.yml
 #       inputs:                                   # all optional; defaults below
 #         min_pass_rate: "0.85"
+#         extra_checks: "latency,cost"                # optional checks on top of the default four
 #
 # ...and add to that project:
 #   eval-data/questions.csv      id,question,critical,category
@@ -45,6 +46,9 @@ spec:
     min_pass_rate:
       description: Minimum share of tests that must pass (0-1)
       default: "0.85"
+    extra_checks:
+      description: Optional checks added on top of the default four, from extra_checks.json, e.g. "latency,cost:0.5,factuality". Empty = default checks only.
+      default: ""
     image:
       description: The air-gapped eval image (built from docker/Dockerfile), with promptfoo and Claude Code installed
       default: registry.company.internal/agent-eval:1 # TODO: your image's name in the internal registry
@@ -70,6 +74,7 @@ agent-eval:
     EVAL_QUESTIONS_CSV: /tmp/agent-eval/project-data/questions.csv
     EVAL_GROUND_TRUTH_CSV: /tmp/agent-eval/project-data/ground_truth.csv
     EVAL_MIN_PASS_RATE: $[[ inputs.min_pass_rate ]]
+    EVAL_EXTRA_CHECKS: $[[ inputs.extra_checks ]]
     PROMPTFOO_DISABLE_TELEMETRY: "1"
     PROMPTFOO_PYTHON: python3 # the image has `python3`, not `python`
     # The job runs as root in a throwaway container; lets Claude Code accept permission_mode: bypassPermissions.
