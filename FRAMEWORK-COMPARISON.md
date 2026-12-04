@@ -153,7 +153,7 @@ defaultTest:
 - **Custom metrics without code:** a new check is a few lines of YAML with a name, a pass mark and criteria written in plain language (`llm-rubric`). Changing what "correct" means is a text edit.
 - **Built-in metrics** are ready to use in the same file: grounding (`context-faithfulness`), factuality, similarity, string and regex checks, JSON validation, cost and latency limits, and many more. They can be mixed freely with custom ones.
 - **Readable by anyone:** a reviewer, QA engineer or product owner can read the file and see exactly how the agent is graded, and change it, without being a Python developer.
-- **One place to change the judge model**, including a commented, ready-to-enable option to route it through our own LiteLLM gateway.
+- **One place for the judge's settings:** the judge reaches our internal LiteLLM through a short block in the same file. Switching the judge model is a one-word change.
 
 ### Inspect AI and DeepEval: configuration is code
 

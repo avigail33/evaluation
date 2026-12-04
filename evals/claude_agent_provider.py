@@ -11,7 +11,8 @@ It returns:
                         not what the agent claims it used)
   metadata.tool_calls, num_turns, duration_ms, cost
 
-Model endpoint: Claude Code reads its normal env vars, so set them in CI, e.g.
+Model endpoint: this script does not set any API key. Claude Code reads its own
+environment variables, so set them on the machine or as CI secrets, e.g.
   ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN (gateway/proxy), or
   CLAUDE_CODE_USE_BEDROCK=1 / CLAUDE_CODE_USE_VERTEX=1 / CLAUDE_CODE_USE_FOUNDRY=1 with that platform's vars.
 """

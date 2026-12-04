@@ -21,9 +21,8 @@ jobs:
         env:
           AGENT_CLI: python evals/mocks/mock_claude.py
           AGENT_DIR: .
-          JUDGE_PROVIDER: file://evals/mocks/mock_judge.py
           PROMPTFOO_DISABLE_TELEMETRY: '1'
-        run: npx promptfoo eval --no-progress-bar || true
+        run: npx promptfoo eval --no-progress-bar --grader file://evals/mocks/mock_judge.py || true
       # The mock answers q003 wrongly on purpose: expect 3/4 = 75%.
       - run: python evals/gate.py results/results.json --min-pass-rate 0.75
 
@@ -36,11 +35,7 @@ jobs:
     timeout-minutes: 60
     env:
       PROMPTFOO_DISABLE_TELEMETRY: '1'
-      # Model endpoint used by BOTH the agent (Claude Code) and the judge (promptfoo).
-      ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      # If your gateway uses bearer tokens instead, set ANTHROPIC_AUTH_TOKEN for Claude Code.
-      # Bedrock/Vertex: CLAUDE_CODE_USE_BEDROCK=1 / CLAUDE_CODE_USE_VERTEX=1 + that cloud's credentials.
+      # The judge's LiteLLM settings are in promptfooconfig.yaml; the agent uses Claude Code's own configuration on the runner.
       AGENT_DIR: ${{ github.workspace }}/my-agent
       EVAL_MIN_PASS_RATE: '0.85'
     steps:

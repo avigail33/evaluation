@@ -1,11 +1,8 @@
 # GitLab CI version of .github/workflows/agent-eval.yml
 # GitLab only reads this file when it sits at the ROOT of the repository.
 #
-# Set these in GitLab: Settings -> CI/CD -> Variables
-#   ANTHROPIC_API_KEY   (Masked)  key for the model endpoint, used by the agent AND the judge
-#   ANTHROPIC_BASE_URL            your gateway / LiteLLM address (leave unset to use Anthropic directly)
-#   LITELLM_API_KEY     (Masked)  only if the judge uses the litellm block in promptfooconfig.yaml
-# Do NOT tick "Protected" on them, or merge-request pipelines from normal branches won't receive them.
+# No CI/CD variables are needed: the judge's LiteLLM address, key and model are set in promptfooconfig.yaml,
+# and the agent (Claude Code) uses the model configuration already set up on the runner.
 
 stages:
   - dry-run
@@ -37,10 +34,9 @@ harness-dry-run:
   variables:
     AGENT_CLI: python3 evals/mocks/mock_claude.py
     AGENT_DIR: "."
-    JUDGE_PROVIDER: file://evals/mocks/mock_judge.py
   script:
-    # promptfoo exits non-zero on any failed test; the gate makes the real decision.
-    - npx promptfoo eval --no-progress-bar || true
+    # --grader swaps in the mock judge. promptfoo exits non-zero on any failed test; the gate makes the real decision.
+    - npx promptfoo eval --no-progress-bar --grader file://evals/mocks/mock_judge.py || true
     # The mock answers q003 wrongly on purpose: expect 3/4 = 75%.
     - python3 evals/gate.py results/results.json --min-pass-rate 0.75
 

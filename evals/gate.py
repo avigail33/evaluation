@@ -2,7 +2,7 @@
 
 Fails (exit 1) if any critical test failed, or if the overall pass rate is below --min-pass-rate.
 For each failure it prints the question, expected answer, agent answer and the judge's reasons,
-and writes the same as Markdown to $GITHUB_STEP_SUMMARY when running in GitHub Actions.
+as Markdown.
 
 usage: python evals/gate.py results/results.json --min-pass-rate 0.85
 """
@@ -66,9 +66,6 @@ def main():
 
     report = "\n".join(lines)
     print(report)
-    if os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
-            f.write(report + "\n")
     sys.exit(0 if ok else 1)
 
 

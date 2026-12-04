@@ -9,17 +9,22 @@
 #       file: templates/agent-eval.gitlab-ci.yml
 #       inputs:                                   # all optional; defaults below
 #         min_pass_rate: "0.85"
+#         extra_checks: "latency,cost"                # optional checks on top of the default four
 #
 # ...and add to that project:
 #   eval-data/questions.csv      id,question,critical,category
 #   eval-data/ground_truth.csv   id,expected_answer
-#   CI/CD variable ANTHROPIC_API_KEY (Masked, NOT Protected), plus ANTHROPIC_BASE_URL if you use a gateway/LiteLLM.
+# No CI/CD variables are needed: the judge's LiteLLM settings come from this kit's promptfooconfig.yaml,
+# and the agent (Claude Code) uses the model configuration already set up on the runner.
 #
 # One-time setting in THIS repo: Settings -> CI/CD -> Job token permissions -> allow the projects
 # (or the whole group) that include this file, so their pipelines may download the kit.
 #
 # Runner: the job runs on the runner(s) tagged with `runner_tags` below (same for every project).
 # A project can pick a different runner with:   inputs:  runner_tags: ["other-tag"]
+#
+# Air-gapped: the job downloads nothing from the internet. promptfoo, Claude Code and its configuration
+# come from the `image` below, built from docker/Dockerfile and pushed to the internal registry.
 
 spec:
   inputs:
@@ -41,9 +46,12 @@ spec:
     min_pass_rate:
       description: Minimum share of tests that must pass (0-1)
       default: "0.85"
-    claude_code_version:
-      description: Claude Code version used to run the agent
-      default: "2.1.185"
+    extra_checks:
+      description: Optional checks added on top of the default four, from extra_checks.json, e.g. "latency,cost:0.5,factuality". Empty = default checks only.
+      default: ""
+    image:
+      description: The air-gapped eval image (built from docker/Dockerfile), with promptfoo and Claude Code installed
+      default: registry.company.internal/agent-eval:1 # TODO: your image's name in the internal registry
     runner_tags:
       description: Runner tag(s) that pick which runner runs the job. It must be able to reach the model endpoint and the agent's data.
       type: array
@@ -52,7 +60,7 @@ spec:
 agent-eval:
   stage: $[[ inputs.stage ]]
   tags: $[[ inputs.runner_tags ]] # which runner runs this job
-  image: node:22 # includes python3
+  image: $[[ inputs.image ]] # promptfoo + Claude Code + python3 + git, nothing downloaded at run time
   timeout: 60m
   # Job-level rules (not `workflow:`), so the project's own pipeline settings are untouched.
   rules:
@@ -66,13 +74,11 @@ agent-eval:
     EVAL_QUESTIONS_CSV: /tmp/agent-eval/project-data/questions.csv
     EVAL_GROUND_TRUTH_CSV: /tmp/agent-eval/project-data/ground_truth.csv
     EVAL_MIN_PASS_RATE: $[[ inputs.min_pass_rate ]]
+    EVAL_EXTRA_CHECKS: $[[ inputs.extra_checks ]]
     PROMPTFOO_DISABLE_TELEMETRY: "1"
-    PROMPTFOO_PYTHON: python3 # the node image has `python3`, not `python`
+    PROMPTFOO_PYTHON: python3 # the image has `python3`, not `python`
     # The job runs as root in a throwaway container; lets Claude Code accept permission_mode: bypassPermissions.
     IS_SANDBOX: "1"
-  cache:
-    key: agent-eval-npm
-    paths: [.npm-agent-eval/]
   script:
     # 1. Download the eval kit.
     - git clone --depth 1 --branch "$[[ inputs.harness_ref ]]" "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/$[[ inputs.harness_project ]].git" "$HARNESS_DIR"
@@ -81,13 +87,11 @@ agent-eval:
     - mkdir -p "$HARNESS_DIR/project-data"
     - cp "$CI_PROJECT_DIR/$[[ inputs.questions_csv ]]" "$EVAL_QUESTIONS_CSV"
     - mv "$CI_PROJECT_DIR/$[[ inputs.ground_truth_csv ]]" "$EVAL_GROUND_TRUTH_CSV"
-    # 3. Install promptfoo (kit dependencies) and Claude Code.
+    # 3. Run the exam from the kit folder, with the promptfoo installed in the image (not npx, which would
+    #    try to download promptfoo). promptfoo exits non-zero on any failed test; the gate makes the real decision.
     - cd "$HARNESS_DIR"
-    - npm ci --cache "$CI_PROJECT_DIR/.npm-agent-eval" --prefer-offline
-    - npm install -g "@anthropic-ai/claude-code@$[[ inputs.claude_code_version ]]"
-    # 4. Run the exam. promptfoo exits non-zero on any failed test; the gate makes the real decision.
-    - npx promptfoo eval --no-progress-bar || true
-    # 5. Gate: critical tests + pass rate. Report goes to the log and to the artifacts.
+    - promptfoo eval --no-progress-bar || true
+    # 4. Gate: critical tests + pass rate. Report goes to the log and to the artifacts.
     - python3 evals/gate.py results/results.json > results/gate-report.md || status=$?; cat results/gate-report.md || true; exit ${status:-0}
   after_script:
     # Artifacts must be inside the project folder; copy the results there (runs even when the gate fails).

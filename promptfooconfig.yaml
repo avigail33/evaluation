@@ -23,17 +23,13 @@ tests: file://evals/load_tests.py:generate_tests
 
 defaultTest:
   options:
-    # LLM judge. Reads ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL, so it can use the same internal endpoint.
-    # JUDGE_PROVIDER env var lets the dry run swap in a mock judge.
-    provider: '{{ env.JUDGE_PROVIDER or "anthropic:messages:claude-opus-5-5" }}'
-    # To use your own LiteLLM as the judge: comment out the provider line above and uncomment the block below.
-    # Set the key in the terminal first ($env:LITELLM_API_KEY = "...") - never type the key itself into this file.
-    # Note: in this form the JUDGE_PROVIDER mock switch (dry run) no longer applies.
-    # provider:
-    #   id: litellm:claude-opus                  # your model's name in LiteLLM
-    #   config:
-    #     apiBaseUrl: https://your-litellm-address
-    #     apiKey: '{{ env.LITELLM_API_KEY }}'
+    # LLM judge, through our internal LiteLLM (OpenAI-compatible API).
+    # The practice run swaps in the fake judge with:  npx promptfoo eval --grader file://evals/mocks/mock_judge.py
+    provider:
+      id: litellm:your-judge-model                 # TODO: the judge model's name in LiteLLM
+      config:
+        apiBaseUrl: https://your-litellm-address   # TODO: LiteLLM address
+        apiKey: your-litellm-key                   # TODO: LiteLLM key - see the warning in GITLAB-CI-GUIDE.md
   assert:
     - type: llm-rubric
       metric: correctness
