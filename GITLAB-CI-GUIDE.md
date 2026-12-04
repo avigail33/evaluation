@@ -16,7 +16,8 @@ You do **not** copy any code from this repo. Your project keeps only its questio
 
 - It is a **Claude Code agent**: a folder with its `CLAUDE.md`, and usually `.claude/settings.json` and `.mcp.json` (the connections to its data and tools).
 - It is in **GitLab**, in a place where pipelines can run.
-- You have an **API key** for the model endpoint (Anthropic directly, or your company gateway / LiteLLM).
+
+You **don't** need your own API key (see Step 3).
 
 ---
 
@@ -86,18 +87,12 @@ That's all. A job called **`agent-eval`** now runs on every merge request, on pu
       stage: verify
 ```
 
-### Step 3: Add your API key
+### Step 3: Model access (nothing to set)
 
-In your project: **Settings → CI/CD → Variables → Add variable**
+**You don't add any CI/CD variables.**
 
-| Key | Value | Options |
-|---|---|---|
-| `ANTHROPIC_API_KEY` | your key | ✅ **Masked**   ❌ **Protected** (leave unticked) |
-| `ANTHROPIC_BASE_URL` | your gateway / LiteLLM address | only if you don't use Anthropic directly |
-
-⚠️ **Don't tick "Protected".** Protected variables are only given to pipelines on protected branches (like `main`). Merge requests from normal branches would get no key, and every test would fail with an authentication error.
-
-If your gateway uses bearer tokens, use `ANTHROPIC_AUTH_TOKEN` instead of `ANTHROPIC_API_KEY`.
+- **Your agent** (Claude Code) uses the model configuration that's already set up for Claude Code on the runner, the same way `claude` works for you there. The kit doesn't change it.
+- **The judge** reaches its model through the company **LiteLLM**. Its address, key and model name are set once, by the kit owner, in this repo's `promptfooconfig.yaml` (see [For the kit owner](#for-the-kit-owner-litellm-settings)). Every project is graded by the same judge, so results are comparable across teams.
 
 ### Step 4: Get access to the kit
 
@@ -171,16 +166,20 @@ Artifacts are kept for **30 days**, and they're saved **even when the job fails*
 
 The richest view: filter to failures only, charts, and click any answer to see each check's score and reason, plus which tools the agent called and what they returned.
 
-You need **Node.js** on your computer (https://nodejs.org, LTS version). You **don't** need to download this repo or install anything else: `npx` fetches promptfoo automatically the first time and reuses it after that.
+You need **Node.js 22.22.2 or newer** and **promptfoo 0.127.0** on your computer. You don't need this repo. In our air-gapped network, install promptfoo once from the internal npm mirror (ask IT for its address if npm isn't already set up for it):
+
+```bash
+npm install -g promptfoo@0.127.0
+```
 
 1. Download and unzip the artifacts (as in Way 2).
 2. Open a terminal in the unzipped folder and load the results:
    ```bash
-   npx promptfoo@0.127.0 import agent-eval-results/results.json
+   promptfoo import agent-eval-results/results.json
    ```
 3. Open the viewer:
    ```bash
-   npx promptfoo@0.127.0 view
+   promptfoo view
    ```
    Your browser opens at http://localhost:15500. Stop the viewer with **Ctrl+C** in the terminal.
 
@@ -222,7 +221,7 @@ include:
 | `questions_csv` | `eval-data/questions.csv` | Where your questions file is, relative to your project root |
 | `ground_truth_csv` | `eval-data/ground_truth.csv` | Where your answers file is |
 | `stage` | `test` | Which stage of your pipeline the job runs in |
-| `claude_code_version` | `"2.1.185"` | Claude Code version used to run your agent |
+| `image` | the shared air-gapped eval image | The container the job runs in. Only change it if the kit owner gives you another image, e.g. one with extra tools your agent's MCP servers need |
 | `runner_tags` | the shared eval runner | Which runner runs the job, as a list: `["my-team-runner"]` |
 | `harness_ref` | `main` | Kit version downloaded during the job. **Keep it the same as `ref:`** |
 | `harness_project` | `your-group/agent-eval` | Where the kit lives. Leave as is |
@@ -270,7 +269,9 @@ Then move to a newer version when you choose to.
 | `cp: cannot stat ... questions.csv` / `mv: cannot stat ... ground_truth.csv` | The CSV files aren't where the job expects | Put them in `eval-data/`, or set `questions_csv` / `ground_truth_csv` |
 | `No ground truth for question ids: [...]` | A question has no matching row in the answers file | Add the missing `id`s to `ground_truth.csv` |
 | Job stays **pending** / `stuck because the project doesn't have any runners online` | Your project can't use the runner the kit picks | Step 5: ask your GitLab admin, or set `runner_tags` |
-| `authentication_error`, `401`, `invalid x-api-key` | The key is missing, wrong, or marked Protected | Step 3: untick Protected and check the value |
+| `401`, `authentication_error`, `invalid api key` | The LiteLLM key in the kit's `promptfooconfig.yaml` is wrong or expired | Tell the kit owner |
+| `model not found` / `Invalid model name` | A model name in the kit doesn't exist in LiteLLM | Tell the kit owner |
+| `fetch failed`, `ECONNREFUSED`, `connection timed out` | The runner can't reach the LiteLLM address | Use a runner inside the company network (Step 5) |
 | Every answer is "I couldn't access the data" | The runner can't reach your agent's data, or the agent has no tools configured | Step 5, and check your `.mcp.json` |
 | Every grounding check fails with `NO EVIDENCE` | The agent answered without using any tool | Check the agent's tools work; ask questions that need data lookups |
 | `Agent timed out after 600s` | One question took more than 10 minutes | Simplify the question, or ask the kit owner to raise `timeout_s` |
@@ -280,7 +281,7 @@ Then move to a newer version when you choose to.
 
 ## Running it on your own computer
 
-Useful for trying out new questions before you push. You need Node.js, Python 3 and Claude Code installed.
+Useful for trying out new questions before you push. You need Node.js 22.22.2+, Python 3 and Claude Code installed, and npm set up for the internal npm mirror (for `npm ci`).
 
 ```powershell
 git clone https://<your-gitlab>/your-group/agent-eval.git
@@ -298,8 +299,9 @@ Point it at your project and its questions:
 $env:AGENT_DIR = "C:\path\to\your\project"
 $env:EVAL_QUESTIONS_CSV = "C:\path\to\your\project\eval-data\questions.csv"
 $env:EVAL_GROUND_TRUTH_CSV = "C:\path\to\your\project\eval-data\ground_truth.csv"
-$env:ANTHROPIC_API_KEY = "your-key"
 ```
+
+No key is needed here: the agent uses your own Claude Code setup, and the judge's LiteLLM settings come from the kit's `promptfooconfig.yaml`. Your computer must be able to reach the LiteLLM address (e.g. be on the company network or VPN).
 
 Run the exam, get the pass/fail decision, and open the report in your browser:
 
@@ -314,3 +316,50 @@ npm run view
 ```
 
 Locally, your answer key stays inside your project folder, where the agent could find it. For a fair local result, keep `eval-data/` somewhere outside the project and point the two `EVAL_..._CSV` variables there.
+
+---
+
+## For the kit owner: LiteLLM settings
+
+The judge's settings are in this repo's `promptfooconfig.yaml`. Replace the three `TODO` values once:
+
+```yaml
+defaultTest:
+  options:
+    provider:                                        # the JUDGE, via LiteLLM (OpenAI format)
+      id: litellm:your-judge-model                   # the judge model's name in LiteLLM
+      config:
+        apiBaseUrl: https://your-litellm-address
+        apiKey: your-litellm-key
+```
+
+- **The agent isn't configured here.** It runs `claude` on the runner, which uses the Claude Code configuration already set up there.
+- **Pick a judge at least as strong as the agent's model**, and preferably a different one, because a model grading its own answers tends to be lenient.
+- **To test a different judge model** without editing the file, use the fake agent with fixed answers, where you already know the right grades (q003 must fail):
+  ```bash
+  export LITELLM_API_BASE="https://your-litellm-address" LITELLM_API_KEY="your-litellm-key"
+  ```
+  ```bash
+  AGENT_CLI="python evals/mocks/mock_claude.py" AGENT_DIR="." npx promptfoo eval --grader litellm:<other-model>
+  ```
+  `--grader` replaces the **whole** judge block for that run, including its address and key. That's why the two variables above are needed for this test.
+
+⚠️ **About the key in the file.** Anyone who can read this repo can read the key, and so can every project that includes the template, because the job downloads this file. The key also stays in git history even after it's changed. Keep the repo **Private**, use a LiteLLM key **made only for evaluations** (with a budget limit in LiteLLM), and **rotate it** if the repo is ever shared more widely. To keep the key out of the file later, replace the value with `'{{ env.LITELLM_API_KEY }}'` and add `LITELLM_API_KEY` as a masked CI/CD variable.
+
+### The air-gapped image
+
+The shared job runs in an image that already contains everything it needs (promptfoo, Claude Code with its air-gapped configuration, Python 3, git), so it downloads nothing at run time. It's built from [docker/Dockerfile](docker/Dockerfile):
+
+1. Fill in the `TODO` placeholders in the Dockerfile: the internal registry, the npm mirror, and your Claude Code configuration. Put the company CA certificate next to it as `docker/company-ca.crt`.
+2. Build it and push it to the internal registry:
+   ```bash
+   docker build -t registry.company.internal/agent-eval:1 docker/
+   ```
+   ```bash
+   docker push registry.company.internal/agent-eval:1
+   ```
+3. Set that name as the `image` input's default in `templates/agent-eval.gitlab-ci.yml`.
+
+When you upgrade promptfoo or Claude Code, change the versions in the Dockerfile, build a **new tag** (`:2`), and update the `image` default. Projects pinned to an older kit version keep their older image until they upgrade.
+
+If an agent's MCP servers need extra packages (things its `.mcp.json` starts with `npx`, `uvx`, `python`…), add them to the Dockerfile, or build a team-specific image `FROM` this one and give that team its name for the `image` input.

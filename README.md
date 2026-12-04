@@ -1,7 +1,5 @@
 # Agent eval (promptfoo)
 
-> The same evaluation is also built on DeepEval in [`deepeval_eval/`](deepeval_eval/README.md) and on Inspect AI in [`inspect_eval/`](inspect_eval/README.md). All three read the same `data/` CSVs.
-
 End-to-end tests for the Claude Code agent. Each question in `data/questions.csv` goes through the **real agent**, using its own CLAUDE.md, tools, MCP servers and model endpoint. An LLM judge then scores the answer against `data/ground_truth.csv` for **correctness**, **completeness** and **relevance**. A separate check tests whether the answer is **grounded** in what the agent's tools actually returned. CI fails if a critical test fails or if the pass rate drops below the threshold.
 
 ## Layout
@@ -26,12 +24,9 @@ npm install -g @anthropic-ai/claude-code
 
 Edit `promptfooconfig.yaml` and set `agent_dir` to your agent's project folder (or set the `AGENT_DIR` env var). Headless runs can't answer permission prompts, so either pre-approve the agent's tools with `allowed_tools` or rely on the agent's `.claude/settings.json`.
 
-Point the agent and the judge at your endpoint:
+**The judge** reaches its model through our internal **LiteLLM**. Fill in the `TODO` values in the `provider` block of `promptfooconfig.yaml`: `id: litellm:<judge model name>`, `apiBaseUrl` and `apiKey`.
 
-```powershell
-$env:ANTHROPIC_BASE_URL = "https://llm-gateway.internal.example"   # your endpoint
-$env:ANTHROPIC_API_KEY  = "<key>"                                   # or ANTHROPIC_AUTH_TOKEN for a bearer-token gateway
-```
+**The agent** (Claude Code) uses its own model configuration, the same one it uses when you run `claude` yourself on that machine. Nothing to set here.
 
 ## Run
 
@@ -47,8 +42,8 @@ To change the threshold: `python evals/gate.py results/results.json --min-pass-r
 To check the harness without the agent or an endpoint:
 
 ```powershell
-$env:AGENT_CLI = "python evals/mocks/mock_claude.py"; $env:AGENT_DIR = "."; $env:JUDGE_PROVIDER = "file://evals/mocks/mock_judge.py"
-npx promptfoo eval; python evals/gate.py results/results.json --min-pass-rate 0.75
+$env:AGENT_CLI = "python evals/mocks/mock_claude.py"; $env:AGENT_DIR = "."
+npx promptfoo eval --grader file://evals/mocks/mock_judge.py; python evals/gate.py results/results.json --min-pass-rate 0.75
 ```
 
 ## Quick start: step by step
@@ -59,20 +54,20 @@ Open a terminal in this folder. The commands differ between **PowerShell** and *
 
 Use this to see how everything works. The fake agent answers q003 wrongly on purpose, so expect **3/4 passed**.
 
-**1. Switch on the fakes** (only for this terminal window)
+**1. Switch on the fake agent** (only for this terminal window)
 
 Git Bash:
 ```bash
-export AGENT_CLI="python evals/mocks/mock_claude.py" AGENT_DIR="." JUDGE_PROVIDER="file://evals/mocks/mock_judge.py"
+export AGENT_CLI="python evals/mocks/mock_claude.py" AGENT_DIR="."
 ```
 PowerShell:
 ```powershell
-$env:AGENT_CLI = "python evals/mocks/mock_claude.py"; $env:AGENT_DIR = "."; $env:JUDGE_PROVIDER = "file://evals/mocks/mock_judge.py"
+$env:AGENT_CLI = "python evals/mocks/mock_claude.py"; $env:AGENT_DIR = "."
 ```
 
-**2. Run the exam.** Prints a table with PASS/FAIL per question. The terminal may report exit code 100 at the end: that's normal when any question fails.
+**2. Run the exam with the fake judge** (`--grader` replaces the LiteLLM judge for this run only). Prints a table with PASS/FAIL per question. The terminal may report exit code 100 at the end: that's normal when any question fails.
 ```bash
-npx promptfoo eval
+npx promptfoo eval --grader file://evals/mocks/mock_judge.py
 ```
 
 **3. Get the pass/fail decision** (critical questions + 85% pass rate). Lists every failure with the judge's reason.
@@ -87,32 +82,31 @@ npx promptfoo view
 ```
 If it says `Port 15500 is already in use`, a viewer is already running: open http://localhost:15500 in your browser (it shows the newest results), or stop the other one first.
 
-### Real run (real agent + Claude judge: uses your API key)
+### Real run (real agent + LiteLLM judge from `promptfooconfig.yaml`)
 
-**1. Clear the fakes**, or just open a new terminal.
-
-Git Bash:
-```bash
-unset AGENT_CLI AGENT_DIR JUDGE_PROVIDER
-```
-PowerShell:
-```powershell
-Remove-Item Env:AGENT_CLI, Env:AGENT_DIR, Env:JUDGE_PROVIDER
-```
-
-**2. Point to the agent and set your key.** In Git Bash, paths look like `/c/Users/...`, not `C:\Users\...`.
+**1. Clear the fake agent**, or just open a new terminal.
 
 Git Bash:
 ```bash
-export AGENT_DIR="/c/path/to/the/real/agent" ANTHROPIC_API_KEY="your-key"
+unset AGENT_CLI AGENT_DIR
 ```
 PowerShell:
 ```powershell
-$env:AGENT_DIR = "C:\path\to\the\real\agent"; $env:ANTHROPIC_API_KEY = "your-key"
+Remove-Item Env:AGENT_CLI, Env:AGENT_DIR
 ```
-Using a gateway or LiteLLM? Also set `ANTHROPIC_BASE_URL` to its address.
 
-**3. Run, decide, view.** These are the same three commands as the practice run:
+**2. Point to the agent.** In Git Bash, paths look like `/c/Users/...`, not `C:\Users\...`.
+
+Git Bash:
+```bash
+export AGENT_DIR="/c/path/to/the/real/agent"
+```
+PowerShell:
+```powershell
+$env:AGENT_DIR = "C:\path\to\the\real\agent"
+```
+
+**3. Run, decide, view.** These are the same three commands as the practice run, without `--grader`:
 ```bash
 npx promptfoo eval
 ```

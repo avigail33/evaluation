@@ -1,2 +1,0 @@
-inspect-ai==0.3.294
-anthropic>=0.70
