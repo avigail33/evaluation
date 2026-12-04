@@ -249,7 +249,7 @@ Every question always gets the four default checks (correctness, completeness, r
 
 - `name:value` changes that check's limit, e.g. `latency:60000`. Checks marked — have no limit to change.
 - Checks marked "Judge? yes" cost extra judge calls for every question.
-- A misspelled name stops the job with the list of valid names.
+- A misspelled or unknown name is skipped: that check does not run, and a warning with the valid names is printed in the job log. The other checks still run.
 - The checks are defined in [extra_checks.json](extra_checks.json).
 
 To change other job settings, such as the timeout, redefine just that part under the job name in your own `.gitlab-ci.yml`:

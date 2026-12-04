@@ -5,11 +5,13 @@ Referenced from promptfooconfig.yaml as:  tests: file://evals/load_tests.py:gene
 Optional extra checks: EVAL_EXTRA_CHECKS="latency,cost:0.5,factuality" adds those checks from
 extra_checks.json to every test, on top of the default checks in promptfooconfig.yaml.
 "name:value" replaces that check's threshold. Empty or unset = default checks only.
+A name that isn't in extra_checks.json is skipped with a warning; the run goes on without it.
 """
 import csv
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,7 +26,7 @@ def _read(path: Path) -> list[dict]:
 
 
 def extra_asserts(spec=None) -> list[dict]:
-    """Checks chosen in EVAL_EXTRA_CHECKS, looked up in extra_checks.json (repo root). Unknown names stop the run."""
+    """Checks chosen in EVAL_EXTRA_CHECKS, looked up in extra_checks.json (repo root). Unknown names are skipped."""
     spec = os.environ.get("EVAL_EXTRA_CHECKS", "") if spec is None else spec
     items = [i for i in re.split(r"[,;\s]+", spec) if i]
     if not items:
@@ -37,7 +39,9 @@ def extra_asserts(spec=None) -> list[dict]:
         name, _, threshold = item.partition(":")
         name = name.strip().lower()
         if name not in catalog:
-            raise ValueError(f"Unknown extra check '{name}' in EVAL_EXTRA_CHECKS. Available: {', '.join(catalog)}")
+            print(f"WARNING: unknown extra check '{name}' in EVAL_EXTRA_CHECKS was skipped. "
+                  f"Available: {', '.join(catalog)}", file=sys.stderr)
+            continue
         if name in seen:
             continue
         seen.add(name)

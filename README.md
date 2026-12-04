@@ -160,9 +160,10 @@ $env:EVAL_EXTRA_CHECKS = "latency,cost:0.5,used-tools"
 | `context-recall` | yes | Whether the tool outputs contained the expected facts at all. When a question fails, this tells you if the data never reached the agent | Share of expected facts found in the tool outputs is under the limit (0–1) | 0.7 |
 | `context-relevance` | yes | Whether the tool outputs were about the question | Share of relevant tool output is under the limit (0–1) | 0.5 |
 
-- `name:value` changes a check's limit, e.g. `latency:60000`. Checks marked — have no limit.
+- `name:value` changes a check's limit, e.g. `latency:60000`. Checks marked — have no limit: they are yes/no checks.
+- `cost` is Claude Code's estimate from public token prices (usually cents per answer), not your actual bill. Pick the limit from your real costs, which `npm run view` shows for each answer.
 - "Judge? yes" checks cost extra judge calls for every question; "no" checks are free.
-- A misspelled name stops the run with the list of valid names.
+- A misspelled or unknown name is skipped: that check does not run, and a warning with the valid names is printed. The other checks still run.
 - To add a new check, add an entry to [extra_checks.json](extra_checks.json); no code change is needed.
 
 ## Adding tests
