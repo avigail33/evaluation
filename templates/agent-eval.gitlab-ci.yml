@@ -1,0 +1,99 @@
+# Shared agent-eval job (Option B). Other projects include this file; it runs inside THEIR pipeline,
+# downloads this eval kit, and tests THEIR agent against THEIR questions.
+#
+# How a project uses it - add to that project's .gitlab-ci.yml:
+#
+#   include:
+#     - project: your-group/agent-eval            # this repo's GitLab path
+#       ref: main                                 # better: a version tag such as v1
+#       file: templates/agent-eval.gitlab-ci.yml
+#       inputs:                                   # all optional; defaults below
+#         min_pass_rate: "0.85"
+#
+# ...and add to that project:
+#   eval-data/questions.csv      id,question,critical,category
+#   eval-data/ground_truth.csv   id,expected_answer
+#   CI/CD variable ANTHROPIC_API_KEY (Masked, NOT Protected), plus ANTHROPIC_BASE_URL if you use a gateway/LiteLLM.
+#
+# One-time setting in THIS repo: Settings -> CI/CD -> Job token permissions -> allow the projects
+# (or the whole group) that include this file, so their pipelines may download the kit.
+#
+# Runner: the job runs on the runner(s) tagged with `runner_tags` below (same for every project).
+# A project can pick a different runner with:   inputs:  runner_tags: ["other-tag"]
+
+spec:
+  inputs:
+    stage:
+      description: Pipeline stage for the job (must exist in the project's stages)
+      default: test
+    harness_project:
+      description: GitLab path of the eval kit repo (this repo)
+      default: your-group/agent-eval
+    harness_ref:
+      description: Branch or tag of the eval kit to use. Pin a tag (v1) so kit changes can't break every project at once.
+      default: main
+    questions_csv:
+      description: Path to the questions CSV, relative to the project root
+      default: eval-data/questions.csv
+    ground_truth_csv:
+      description: Path to the ground-truth CSV, relative to the project root
+      default: eval-data/ground_truth.csv
+    min_pass_rate:
+      description: Minimum share of tests that must pass (0-1)
+      default: "0.85"
+    claude_code_version:
+      description: Claude Code version used to run the agent
+      default: "2.1.185"
+    runner_tags:
+      description: Runner tag(s) that pick which runner runs the job. It must be able to reach the model endpoint and the agent's data.
+      type: array
+      default: ["your-runner-tag"] # TODO: replace with your runner's real tag
+---
+agent-eval:
+  stage: $[[ inputs.stage ]]
+  tags: $[[ inputs.runner_tags ]] # which runner runs this job
+  image: node:22 # includes python3
+  timeout: 60m
+  # Job-level rules (not `workflow:`), so the project's own pipeline settings are untouched.
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+  variables:
+    # The kit lives OUTSIDE the project folder, so the agent can't stumble on it while answering.
+    HARNESS_DIR: /tmp/agent-eval
+    AGENT_DIR: $CI_PROJECT_DIR # the project itself is the agent under test
+    EVAL_QUESTIONS_CSV: /tmp/agent-eval/project-data/questions.csv
+    EVAL_GROUND_TRUTH_CSV: /tmp/agent-eval/project-data/ground_truth.csv
+    EVAL_MIN_PASS_RATE: $[[ inputs.min_pass_rate ]]
+    PROMPTFOO_DISABLE_TELEMETRY: "1"
+    PROMPTFOO_PYTHON: python3 # the node image has `python3`, not `python`
+    # The job runs as root in a throwaway container; lets Claude Code accept permission_mode: bypassPermissions.
+    IS_SANDBOX: "1"
+  cache:
+    key: agent-eval-npm
+    paths: [.npm-agent-eval/]
+  script:
+    # 1. Download the eval kit.
+    - git clone --depth 1 --branch "$[[ inputs.harness_ref ]]" "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/$[[ inputs.harness_project ]].git" "$HARNESS_DIR"
+    # 2. Move the project's CSVs into the kit, and take the answer key OUT of the project folder,
+    #    so the agent can't find the expected answers by searching its own files.
+    - mkdir -p "$HARNESS_DIR/project-data"
+    - cp "$CI_PROJECT_DIR/$[[ inputs.questions_csv ]]" "$EVAL_QUESTIONS_CSV"
+    - mv "$CI_PROJECT_DIR/$[[ inputs.ground_truth_csv ]]" "$EVAL_GROUND_TRUTH_CSV"
+    # 3. Install promptfoo (kit dependencies) and Claude Code.
+    - cd "$HARNESS_DIR"
+    - npm ci --cache "$CI_PROJECT_DIR/.npm-agent-eval" --prefer-offline
+    - npm install -g "@anthropic-ai/claude-code@$[[ inputs.claude_code_version ]]"
+    # 4. Run the exam. promptfoo exits non-zero on any failed test; the gate makes the real decision.
+    - npx promptfoo eval --no-progress-bar || true
+    # 5. Gate: critical tests + pass rate. Report goes to the log and to the artifacts.
+    - python3 evals/gate.py results/results.json > results/gate-report.md || status=$?; cat results/gate-report.md || true; exit ${status:-0}
+  after_script:
+    # Artifacts must be inside the project folder; copy the results there (runs even when the gate fails).
+    - cp -r /tmp/agent-eval/results "$CI_PROJECT_DIR/agent-eval-results" || true
+  artifacts:
+    when: always # keep the report even when the gate fails
+    name: agent-eval-report
+    paths: [agent-eval-results/]
+    expire_in: 30 days

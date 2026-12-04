@@ -1,0 +1,74 @@
+# GitLab CI version of .github/workflows/agent-eval.yml
+# GitLab only reads this file when it sits at the ROOT of the repository.
+#
+# Set these in GitLab: Settings -> CI/CD -> Variables
+#   ANTHROPIC_API_KEY   (Masked)  key for the model endpoint, used by the agent AND the judge
+#   ANTHROPIC_BASE_URL            your gateway / LiteLLM address (leave unset to use Anthropic directly)
+#   LITELLM_API_KEY     (Masked)  only if the judge uses the litellm block in promptfooconfig.yaml
+# Do NOT tick "Protected" on them, or merge-request pipelines from normal branches won't receive them.
+
+stages:
+  - dry-run
+  - eval
+
+# Same triggers as the GitHub version: merge requests, pushes to the main branch, and "Run pipeline" by hand.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+default:
+  image: node:22 # includes python3, so no separate Python setup is needed
+  cache:
+    key:
+      files: [package-lock.json]
+    paths: [.npm/]
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+
+variables:
+  PROMPTFOO_DISABLE_TELEMETRY: "1"
+  PROMPTFOO_PYTHON: python3 # the node image has `python3`, not `python`
+
+# Fast, free check that the harness itself works (mock agent + mock judge, no secrets).
+harness-dry-run:
+  stage: dry-run
+  variables:
+    AGENT_CLI: python3 evals/mocks/mock_claude.py
+    AGENT_DIR: "."
+    JUDGE_PROVIDER: file://evals/mocks/mock_judge.py
+  script:
+    # promptfoo exits non-zero on any failed test; the gate makes the real decision.
+    - npx promptfoo eval --no-progress-bar || true
+    # The mock answers q003 wrongly on purpose: expect 3/4 = 75%.
+    - python3 evals/gate.py results/results.json --min-pass-rate 0.75
+
+# The real thing: live agent, real tools, LLM judge on your endpoint.
+agent-eval:
+  stage: eval
+  needs: [harness-dry-run]
+  # Use a runner that can reach your model endpoint and the agent's data/tools, e.g.:
+  # tags: [internal]
+  timeout: 60m
+  variables:
+    AGENT_DIR: $CI_PROJECT_DIR/my-agent
+    EVAL_MIN_PASS_RATE: "0.85"
+    # The job runs as root inside a throwaway container. Claude Code refuses
+    # permission_mode: bypassPermissions as root unless it is told it is in a sandbox.
+    IS_SANDBOX: "1"
+  script:
+    # Get the agent being tested (skip this if it lives in this repo; then point AGENT_DIR at it).
+    # CI_JOB_TOKEN works if the agent project allows this project:
+    #   agent project -> Settings -> CI/CD -> Job token permissions -> add this project.
+    # Otherwise use a project access token stored as a masked variable instead of CI_JOB_TOKEN.
+    - git clone --depth 1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/your-group/my-agent.git" my-agent
+    - npm install -g @anthropic-ai/claude-code@2.1.185 # pin to the version your agent runs on
+    - npx promptfoo eval --no-progress-bar || true
+    # Gate: critical tests + pass rate. Report is printed in the job log and saved with the artifacts.
+    - python3 evals/gate.py results/results.json > results/gate-report.md || status=$?; cat results/gate-report.md; exit ${status:-0}
+  artifacts:
+    when: always # keep the report even when the gate fails
+    name: agent-eval-report
+    paths: [results/]
+    expire_in: 30 days

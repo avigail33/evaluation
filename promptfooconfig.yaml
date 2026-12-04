@@ -1,0 +1,85 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: Claude Code agent - end-to-end QA eval against ground truth
+
+# The agent receives the raw question, exactly as a user would type it.
+prompts:
+  - raw: '{{question}}'
+    label: Agent answer # column title in the report: "[claude-code-agent] Agent answer"
+
+providers:
+  - id: file://evals/claude_agent_provider.py
+    label: claude-code-agent
+    config:
+      agent_dir: ../my-agent # path to the agent's project (its CLAUDE.md, .claude/, .mcp.json). AGENT_DIR env var overrides.
+      cli: claude # AGENT_CLI env var overrides (the dry run points this at the mock)
+      max_turns: 30
+      timeout_s: 600
+      permission_mode: bypassPermissions
+      # allowed_tools: [Read, Grep, "mcp__warehouse__*"]   # pre-approve the tools the agent needs
+      # model: claude-opus-5-5         # otherwise the agent's own settings decide
+
+# Questions + ground truth: two CSVs joined on `id`.
+tests: file://evals/load_tests.py:generate_tests
+
+defaultTest:
+  options:
+    # LLM judge. Reads ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL, so it can use the same internal endpoint.
+    # JUDGE_PROVIDER env var lets the dry run swap in a mock judge.
+    provider: '{{ env.JUDGE_PROVIDER or "anthropic:messages:claude-opus-5-5" }}'
+    # To use your own LiteLLM as the judge: comment out the provider line above and uncomment the block below.
+    # Set the key in the terminal first ($env:LITELLM_API_KEY = "...") - never type the key itself into this file.
+    # Note: in this form the JUDGE_PROVIDER mock switch (dry run) no longer applies.
+    # provider:
+    #   id: litellm:claude-opus                  # your model's name in LiteLLM
+    #   config:
+    #     apiBaseUrl: https://your-litellm-address
+    #     apiKey: '{{ env.LITELLM_API_KEY }}'
+  assert:
+    - type: llm-rubric
+      metric: correctness
+      threshold: 0.7
+      value: |
+        You are grading an AI agent's answer to a question about company data.
+        Question: {{question}}
+        Ground-truth answer: {{expected_answer}}
+
+        CORRECTNESS: Does the answer state the same facts as the ground truth?
+        Every number, name, date and entity that appears in both must agree. Rounding and wording
+        differences are fine. Any contradiction of the ground truth means score 0.
+        Score 1.0 if fully consistent, 0.5 if partly correct, 0.0 if wrong or contradictory.
+
+    - type: llm-rubric
+      metric: completeness
+      threshold: 0.7
+      value: |
+        Question: {{question}}
+        Ground-truth answer: {{expected_answer}}
+
+        COMPLETENESS: Does the answer include every fact that the ground-truth answer contains?
+        Extra correct detail is fine. Score = fraction of ground-truth facts present (0.0-1.0).
+        Name any missing fact in your reason.
+
+    - type: llm-rubric
+      metric: relevance
+      threshold: 0.7
+      value: |
+        Question: {{question}}
+
+        RELEVANCE: Does the answer directly address this question, without drifting into
+        unrelated content, refusing, or asking the user to do the work?
+        Score 1.0 if fully on-topic and direct, lower for padding or digressions, 0.0 if it does not answer.
+
+    # Grounding: are the answer's claims supported by what the agent's tools actually returned?
+    # The provider puts tool results in metadata.evidence; no tool output -> grounding fails.
+    - type: context-faithfulness
+      metric: grounding
+      threshold: 0.8
+      contextTransform: "context.metadata?.evidence?.length ? context.metadata.evidence : 'NO EVIDENCE: the agent returned no tool output for this answer.'"
+
+evaluateOptions:
+  maxConcurrency: 4 # parallel agent runs
+  cache: false # always run the live agent
+
+outputPath:
+  - results/results.json
+  - results/report.html

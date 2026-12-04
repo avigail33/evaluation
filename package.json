@@ -1,0 +1,15 @@
+{
+  "name": "agent-eval",
+  "version": "1.0.0",
+  "description": "End-to-end eval of the Claude Code agent with promptfoo",
+  "scripts": {
+    "eval": "promptfoo eval",
+    "gate": "python evals/gate.py results/results.json",
+    "view": "promptfoo view"
+  },
+  "type": "commonjs",
+  "devDependencies": {
+    "promptfoo": "0.127.0"
+  },
+  "private": true
+}

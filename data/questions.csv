@@ -1,0 +1,5 @@
+id,question,critical,category
+q001,What was total revenue in Q3 2026?,true,finance
+q002,Which region had the highest number of new customers in October 2026?,true,sales
+q003,How many open support tickets are tagged 'billing'?,false,support
+q004,List the top 3 products by units sold in 2026.,false,sales

@@ -1,0 +1,73 @@
+name: agent-eval
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  # Fast, free check that the harness itself works (mock agent + mock judge, no secrets).
+  harness-dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: npm ci
+      - name: Run eval with mocks
+        env:
+          AGENT_CLI: python evals/mocks/mock_claude.py
+          AGENT_DIR: .
+          JUDGE_PROVIDER: file://evals/mocks/mock_judge.py
+          PROMPTFOO_DISABLE_TELEMETRY: '1'
+        run: npx promptfoo eval --no-progress-bar || true
+      # The mock answers q003 wrongly on purpose: expect 3/4 = 75%.
+      - run: python evals/gate.py results/results.json --min-pass-rate 0.75
+
+  # The real thing: live agent, real tools, LLM judge on your endpoint.
+  agent-eval:
+    needs: harness-dry-run
+    # Use a runner that can reach your model endpoint and the agent's data/tools,
+    # e.g. runs-on: [self-hosted, internal]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PROMPTFOO_DISABLE_TELEMETRY: '1'
+      # Model endpoint used by BOTH the agent (Claude Code) and the judge (promptfoo).
+      ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # If your gateway uses bearer tokens instead, set ANTHROPIC_AUTH_TOKEN for Claude Code.
+      # Bedrock/Vertex: CLAUDE_CODE_USE_BEDROCK=1 / CLAUDE_CODE_USE_VERTEX=1 + that cloud's credentials.
+      AGENT_DIR: ${{ github.workspace }}/my-agent
+      EVAL_MIN_PASS_RATE: '0.85'
+    steps:
+      - uses: actions/checkout@v4
+      # Check out the agent being tested (skip if it lives in this repo; then point AGENT_DIR at it).
+      - uses: actions/checkout@v4
+        with:
+          repository: your-org/my-agent
+          path: my-agent
+          token: ${{ secrets.AGENT_REPO_TOKEN }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: npm ci
+      - run: npm install -g @anthropic-ai/claude-code@2.1.185 # pin to the version your agent runs on
+
+      - name: Run eval
+        # promptfoo exits non-zero on any failed test; the gate below makes the real decision.
+        run: npx promptfoo eval --no-progress-bar || true
+
+      - name: Gate (critical tests + pass rate)
+        run: python evals/gate.py results/results.json
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-eval-report
+          path: results/
